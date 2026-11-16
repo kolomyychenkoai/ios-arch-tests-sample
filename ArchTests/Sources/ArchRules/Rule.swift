@@ -22,7 +22,7 @@ public struct Rule {
 
     public func violations(in codebase: Codebase) -> [Violation] {
         guard subjects(codebase) > 0 else {
-            return [Violation(rule: name, path: "-", line: 0, message: "правилу нечего проверять — проверьте папки и имена в UITestRules")]
+            return [Violation(rule: name, path: "-", line: 0, message: "правилу нечего проверять — проверьте папки и имена в ArchConfig или выключите правило")]
         }
         let reporter = Reporter(rule: name)
         check(codebase, reporter)

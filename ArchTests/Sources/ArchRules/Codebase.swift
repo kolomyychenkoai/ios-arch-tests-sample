@@ -37,25 +37,48 @@ public struct Codebase {
         return Codebase(files: files.sorted { $0.path < $1.path })
     }
 
+    /// Все объявления типов, включая расширения.
+    public var allTypes: [TypeDecl] { files.flatMap(\.types) }
+
+    /// Всё, от чего тип наследует, по имени — с учётом `extension` и предков, объявленных в этом же наборе файлов.
+    public func ancestors(of name: String) -> Set<String> {
+        var seen: Set<String> = []
+        var queue = [name]
+        while let current = queue.popLast() {
+            for decl in allTypes where decl.name == current {
+                for parent in decl.inherited where !seen.contains(parent) {
+                    seen.insert(parent)
+                    queue.append(parent)
+                }
+            }
+        }
+        return seen
+    }
+
     public func excluding(_ paths: [String]) -> Codebase {
         Codebase(files: files.filter { !paths.contains($0.path) })
     }
 
-    /// Корень репозитория: ближайшая папка вверх от этого файла, где лежит `project.yml`.
+    /// Корень репозитория: ближайшая папка вверх от этого файла, где есть `.git`
+    /// (или папка из переменной `ARCH_ROOT`, если репо собрано без `.git`).
     public static var repoRoot: URL {
+        if let root = ProcessInfo.processInfo.environment["ARCH_ROOT"] { return URL(fileURLWithPath: root) }
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        while !FileManager.default.fileExists(atPath: dir.appendingPathComponent("project.yml").path) {
+        while !FileManager.default.fileExists(atPath: dir.appendingPathComponent(".git").path) {
             let parent = dir.deletingLastPathComponent()
-            precondition(parent != dir, "не нашёл корень репозитория (project.yml)")
+            precondition(parent.path != dir.path, "не нашёл корень репозитория (.git); задайте ARCH_ROOT")
             dir = parent
         }
         return dir
     }
 }
 
-/// Тип, объявленный в файле: класс, структура, перечисление.
+/// Тип или расширение, объявленное в файле: класс, структура, перечисление, `extension`.
 public struct TypeDecl {
+    public enum Kind { case `class`, `struct`, `enum`, `extension` }
+
     public let name: String
+    public let kind: Kind
     public let inherited: [String]
     public let members: MemberBlockSyntax
     public let node: Syntax
@@ -63,22 +86,27 @@ public struct TypeDecl {
 
     public var functions: [FunctionDeclSyntax] { members.members.compactMap { $0.decl.as(FunctionDeclSyntax.self) } }
     public var variables: [VariableDeclSyntax] { members.members.compactMap { $0.decl.as(VariableDeclSyntax.self) } }
-    /// Методы-тесты XCTest: `func test…()`.
-    public var testFunctions: [FunctionDeclSyntax] { functions.filter { $0.name.text.hasPrefix("test") } }
+    /// Методы, похожие на тесты XCTest: `func test…()` без параметров.
+    public var testFunctions: [FunctionDeclSyntax] {
+        functions.filter { $0.name.text.hasPrefix("test") && $0.signature.parameterClause.parameters.isEmpty }
+    }
 }
 
 extension SourceFile {
     public var types: [TypeDecl] {
         descendants(of: Syntax(tree)).compactMap { node -> TypeDecl? in
-            if let c = node.as(ClassDeclSyntax.self) { return make(c.name, c.inheritanceClause, c.memberBlock, node) }
-            if let s = node.as(StructDeclSyntax.self) { return make(s.name, s.inheritanceClause, s.memberBlock, node) }
-            if let e = node.as(EnumDeclSyntax.self) { return make(e.name, e.inheritanceClause, e.memberBlock, node) }
+            if let c = node.as(ClassDeclSyntax.self) { return make(c.name.text, .class, c.inheritanceClause, c.memberBlock, node) }
+            if let s = node.as(StructDeclSyntax.self) { return make(s.name.text, .struct, s.inheritanceClause, s.memberBlock, node) }
+            if let e = node.as(EnumDeclSyntax.self) { return make(e.name.text, .enum, e.inheritanceClause, e.memberBlock, node) }
+            if let x = node.as(ExtensionDeclSyntax.self) {
+                return make(x.extendedType.trimmedDescription, .extension, x.inheritanceClause, x.memberBlock, node)
+            }
             return nil
         }
     }
 
-    private func make(_ name: TokenSyntax, _ clause: InheritanceClauseSyntax?, _ members: MemberBlockSyntax, _ node: Syntax) -> TypeDecl {
-        TypeDecl(name: name.text,
+    private func make(_ name: String, _ kind: TypeDecl.Kind, _ clause: InheritanceClauseSyntax?, _ members: MemberBlockSyntax, _ node: Syntax) -> TypeDecl {
+        TypeDecl(name: name, kind: kind,
                  inherited: clause?.inheritedTypes.map { $0.type.trimmedDescription } ?? [],
                  members: members, node: node, file: self)
     }
