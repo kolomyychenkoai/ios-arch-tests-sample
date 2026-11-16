@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  arch-tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Архтесты
+        run: cd ArchTests && swift test
+
+  ui-tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: Сборка и XCUITest на симуляторе
+        run: scripts/ui-tests.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UITests.xcresult
+          path: build/UITests.xcresult
