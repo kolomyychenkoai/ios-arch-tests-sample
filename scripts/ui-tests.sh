@@ -10,6 +10,8 @@ device=$(xcrun simctl list devices available | grep -E '^\s+iPhone' | head -1 | 
 [[ -n "$device" ]] || { echo "нет доступного симулятора iPhone" >&2; exit 1; }
 echo "симулятор: $(xcrun simctl list devices | grep "$device" | sed 's/^ *//')"
 
+# Пустой массив под set -u в bash 3.2 (системный на маке) — «unbound variable»,
+# поэтому ниже раскрываем его через ${only[@]+…}.
 only=()
 [[ $# -gt 0 ]] && only=(-only-testing:"CatalogUITests/$1")
 
@@ -18,4 +20,4 @@ xcodebuild test \
   -project Catalog.xcodeproj -scheme Catalog \
   -destination "id=$device" \
   -resultBundlePath build/UITests.xcresult \
-  "${only[@]}" | tail -40
+  ${only[@]+"${only[@]}"} | tail -40
